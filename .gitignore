@@ -1,0 +1,5 @@
+/target
+Cargo.lock
+/editors/*/target
+/editors/zed/extension.wasm
+*.vsix

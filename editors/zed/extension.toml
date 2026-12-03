@@ -1,0 +1,12 @@
+id = "fstrs"
+name = "fstrs"
+version = "0.1.0"
+schema_version = 1
+authors = ["Mimikkk"]
+repository = "https://github.com/Mimikkk/fstrs"
+description = "Highlights Rust expressions inside fstrs format strings, e.g. println!(\"{v.iter().max():>5}\")"
+
+# Runs next to rust-analyzer for Rust files and only provides semantic tokens.
+[language_servers.fstrs-ls]
+name = "fstrs-ls"
+languages = ["Rust"]

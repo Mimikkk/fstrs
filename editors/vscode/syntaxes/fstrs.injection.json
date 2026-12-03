@@ -1,0 +1,501 @@
+{
+  "scopeName": "fstrs.injection",
+  "injectionSelector": "L:source.rust -string -comment -meta.fstrs",
+  "patterns": [
+    {
+      "name": "meta.fstrs.format-string.rust",
+      "begin": "(?:\\b(fstrs)(::))?\\b(f|format|print|println|eprint|eprintln|format_args|panic|unreachable|todo|unimplemented)(!)\\s*([(\\[{])\\s*(\")",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.namespace.rust"
+        },
+        "2": {
+          "name": "keyword.operator.namespace.rust"
+        },
+        "3": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "4": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "5": {
+          "name": "punctuation.brackets.round.rust"
+        },
+        "6": {
+          "name": "string.quoted.double.rust punctuation.definition.string.rust"
+        }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": {
+          "name": "string.quoted.double.rust punctuation.definition.string.rust"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.rust",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "source.rust#escapes"
+        },
+        {
+          "include": "#placeholder-cooked"
+        },
+        {
+          "name": "string.quoted.double.rust",
+          "match": "[^{}\"\\\\]+"
+        }
+      ]
+    },
+    {
+      "name": "meta.fstrs.format-string.rust",
+      "begin": "(?:\\b(fstrs)(::))?\\b(f|format|print|println|eprint|eprintln|format_args|panic|unreachable|todo|unimplemented)(!)\\s*([(\\[{])\\s*(r)(#*)(\")",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.namespace.rust"
+        },
+        "2": {
+          "name": "keyword.operator.namespace.rust"
+        },
+        "3": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "4": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "5": {
+          "name": "punctuation.brackets.round.rust"
+        },
+        "6": {
+          "name": "string.quoted.double.rust"
+        },
+        "7": {
+          "name": "string.quoted.double.rust"
+        },
+        "8": {
+          "name": "string.quoted.double.rust"
+        }
+      },
+      "end": "(\")(\\7)",
+      "endCaptures": {
+        "1": {
+          "name": "string.quoted.double.rust punctuation.definition.string.rust"
+        },
+        "2": {
+          "name": "string.quoted.double.rust punctuation.definition.string.raw.rust"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.rust",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "include": "#placeholder-raw"
+        },
+        {
+          "name": "string.quoted.double.rust",
+          "match": "[^{}\"]+|\""
+        }
+      ]
+    },
+    {
+      "begin": "\\b(write|writeln|assert|debug_assert|assert_eq|assert_ne|debug_assert_eq|debug_assert_ne)(!)\\s*(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "2": {
+          "name": "entity.name.function.macro.rust"
+        },
+        "3": {
+          "name": "punctuation.brackets.round.rust"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.brackets.round.rust"
+        }
+      },
+      "patterns": [
+        {
+          "name": "meta.fstrs.format-string.rust",
+          "begin": "(,)\\s*(\")",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.comma.rust"
+            },
+            "2": {
+              "name": "string.quoted.double.rust punctuation.definition.string.rust"
+            }
+          },
+          "end": "(\")",
+          "endCaptures": {
+            "1": {
+              "name": "string.quoted.double.rust punctuation.definition.string.rust"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.rust",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "include": "source.rust#escapes"
+            },
+            {
+              "include": "#placeholder-cooked"
+            },
+            {
+              "name": "string.quoted.double.rust",
+              "match": "[^{}\"\\\\]+"
+            }
+          ]
+        },
+        {
+          "name": "meta.fstrs.format-string.rust",
+          "begin": "(,)\\s*(r)(#*)(\")",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.comma.rust"
+            },
+            "2": {
+              "name": "string.quoted.double.rust"
+            },
+            "3": {
+              "name": "string.quoted.double.rust"
+            },
+            "4": {
+              "name": "string.quoted.double.rust"
+            }
+          },
+          "end": "(\")(\\3)",
+          "endCaptures": {
+            "1": {
+              "name": "string.quoted.double.rust punctuation.definition.string.rust"
+            },
+            "2": {
+              "name": "string.quoted.double.rust punctuation.definition.string.raw.rust"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.rust",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "include": "#placeholder-raw"
+            },
+            {
+              "name": "string.quoted.double.rust",
+              "match": "[^{}\"]+|\""
+            }
+          ]
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "source.rust"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "source.rust"
+            }
+          ]
+        },
+        {
+          "include": "source.rust"
+        }
+      ]
+    }
+  ],
+  "repository": {
+    "placeholder-cooked": {
+      "name": "meta.interpolation.rust",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.interpolation.rust"
+        }
+      },
+      "end": "(?:(?<!:)(:)(?!:)((?:[^{}](?=[<^>]))?[<^>]?[+-]?#?(?:0(?!\\$))?(?:\\d+\\$?|[A-Za-z_]\\w*\\$)?(?:\\.(?:\\*|\\d+\\$?|[A-Za-z_]\\w*\\$))?(?:\\?|[xX]\\?|[A-Za-z_]\\w*)?))?(\\})|(?=(?<!\\\\)\")",
+      "endCaptures": {
+        "1": {
+          "name": "constant.other.placeholder.rust"
+        },
+        "2": {
+          "name": "constant.other.placeholder.rust"
+        },
+        "3": {
+          "name": "punctuation.definition.interpolation.rust"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expr-cooked"
+        }
+      ]
+    },
+    "placeholder-raw": {
+      "name": "meta.interpolation.rust",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.interpolation.rust"
+        }
+      },
+      "end": "(?:(?<!:)(:)(?!:)((?:[^{}](?=[<^>]))?[<^>]?[+-]?#?(?:0(?!\\$))?(?:\\d+\\$?|[A-Za-z_]\\w*\\$)?(?:\\.(?:\\*|\\d+\\$?|[A-Za-z_]\\w*\\$))?(?:\\?|[xX]\\?|[A-Za-z_]\\w*)?))?(\\})|(?=\"#*\\s*[,)\\]}])",
+      "endCaptures": {
+        "1": {
+          "name": "constant.other.placeholder.rust"
+        },
+        "2": {
+          "name": "constant.other.placeholder.rust"
+        },
+        "3": {
+          "name": "punctuation.definition.interpolation.rust"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expr-raw"
+        }
+      ]
+    },
+    "expr-cooked": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.rust",
+          "begin": "\\\\\"",
+          "end": "\\\\\"",
+          "patterns": [
+            {
+              "match": "\\\\\\\\[^\\\"]"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.char.rust",
+          "match": "'(?:\\\\.|[^\\\\'])'"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.round.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.round.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-cooked"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.square.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.square.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-cooked"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.curly.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.curly.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-cooked"
+            }
+          ]
+        },
+        {
+          "match": "\\b(?:r#)?([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:\\(|::<))",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.rust"
+            }
+          }
+        },
+        {
+          "include": "source.rust#lvariables"
+        },
+        {
+          "include": "source.rust#constants"
+        },
+        {
+          "include": "source.rust#gtypes"
+        },
+        {
+          "include": "source.rust#types"
+        },
+        {
+          "include": "source.rust#keywords"
+        },
+        {
+          "include": "source.rust#lifetimes"
+        },
+        {
+          "include": "source.rust#macros"
+        },
+        {
+          "include": "source.rust#namespaces"
+        },
+        {
+          "include": "source.rust#punctuation"
+        },
+        {
+          "include": "source.rust#variables"
+        }
+      ]
+    },
+    "expr-raw": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.rust",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "source.rust#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.char.rust",
+          "match": "'(?:\\\\.|[^\\\\'])'"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.round.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.round.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-raw"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.square.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.square.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-raw"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.brackets.curly.rust"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.brackets.curly.rust"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expr-raw"
+            }
+          ]
+        },
+        {
+          "match": "\\b(?:r#)?([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:\\(|::<))",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.rust"
+            }
+          }
+        },
+        {
+          "include": "source.rust#lvariables"
+        },
+        {
+          "include": "source.rust#constants"
+        },
+        {
+          "include": "source.rust#gtypes"
+        },
+        {
+          "include": "source.rust#types"
+        },
+        {
+          "include": "source.rust#keywords"
+        },
+        {
+          "include": "source.rust#lifetimes"
+        },
+        {
+          "include": "source.rust#macros"
+        },
+        {
+          "include": "source.rust#namespaces"
+        },
+        {
+          "include": "source.rust#punctuation"
+        },
+        {
+          "include": "source.rust#variables"
+        }
+      ]
+    }
+  }
+}

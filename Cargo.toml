@@ -1,0 +1,18 @@
+[package]
+name = "fstrs"
+version = "0.1.0"
+edition = "2021"
+description = "Drop-in std formatting macros that accept any expression inside braces: println!(\"{grid[i][j]:>3}\"). Zero dependencies, zero runtime cost."
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Mimikkk/fstrs"
+keywords = ["format", "interpolation", "fstring", "println", "macro"]
+categories = ["rust-patterns", "value-formatting", "no-std"]
+exclude = ["/editors", "/tools"]
+
+[lib]
+proc-macro = true
+
+[features]
+# Nightly only: give expression tokens their exact position inside the format string.
+nightly = []
