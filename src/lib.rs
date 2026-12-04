@@ -1,5 +1,4 @@
 #![doc = include_str!("../README.md")]
-#![cfg_attr(feature = "nightly", feature(proc_macro_span))]
 
 mod parse;
 
@@ -9,7 +8,8 @@ macro_rules! forward {
     ($($name:ident => $krate:ident::$target:ident $(after $prefix:literal)?;)*) => {$(
         #[doc = concat!(
             "[`", stringify!($krate), "::", stringify!($target), "!`](::", stringify!($krate), "::",
-            stringify!($target), ") that also accepts expressions inside `{}`. See the [crate docs](crate)."
+            stringify!($target), ") that also accepts expressions between string pieces. ",
+            "See the [crate docs](crate)."
         )]
         #[proc_macro]
         pub fn $name(input: TokenStream) -> TokenStream {
@@ -40,168 +40,250 @@ forward! {
     debug_assert_ne => core::debug_assert_ne after 2;
 }
 
-/// Rewrites the format string and forwards everything to `::krate::target!`.
-/// `prefix_args` is the number of arguments before the format string (`write!(dst, ...)` has 1).
-fn expand(input: TokenStream, krate: &str, target: &str, prefix_args: usize) -> TokenStream {
-    let mut args: Vec<TokenTree> = input.into_iter().collect();
-    let Some(at) = format_string_position(&args, prefix_args) else {
-        return invoke(krate, target, args);
-    };
-    let Some(lit) = string_literal(&args[at]) else {
-        return invoke(krate, target, args);
-    };
-    let span = lit.span();
-    // Not a plain string literal, or nothing to rewrite: let std handle it unchanged.
-    let Some(decoded) = parse::unescape(&lit.to_string()) else {
-        return invoke(krate, target, args);
-    };
-    let rewrite = match parse::rewrite(&decoded.value) {
-        Ok(Some(rewrite)) => rewrite,
-        Ok(None) => return invoke(krate, target, args),
-        Err(message) => return compile_error(&message, span),
-    };
-    let spans = Spans {
-        lit: &lit,
-        offsets: &decoded.offsets,
-        whole: span,
-    };
+/// Prefix for the generated named arguments.
+const PREFIX: &str = "__fstrs_";
 
-    let mut format = Literal::string(&rewrite.format);
-    format.set_span(span);
-    args[at] = format.into();
-    if !matches!(args.last(), Some(TokenTree::Punct(p)) if p.as_char() == ',') {
-        args.push(punct(',', span));
-    }
-    for (index, expr) in rewrite.exprs.iter().enumerate() {
-        let Ok(tokens) = expr.text.parse::<TokenStream>() else {
-            let message = std::format!("cannot tokenize expression `{}`", expr.text);
-            return compile_error(&message, span);
-        };
-        args.push(Ident::new(&std::format!("{}{index}", parse::PREFIX), span).into());
-        args.push(punct('=', span));
-        args.push(Group::new(Delimiter::None, spans.place(tokens, expr)).into());
-        args.push(punct(',', span));
-    }
-    invoke(krate, target, args)
-}
+type Error = (String, Span);
 
-/// Assigns spans to expression tokens.
+/// Forwards to `::krate::target!`. `prefix_args` is the number of arguments before the format
+/// string (`write!(dst, ...)` has 1).
 ///
-/// By default every token gets the whole format string's span: names resolve where the user
-/// wrote them, and errors underline the string. With the `nightly` feature each token gets
-/// its exact position inside the string (`Literal::subspan`), so errors point at the token.
-struct Spans<'a> {
-    #[cfg_attr(not(feature = "nightly"), allow(dead_code))]
-    lit: &'a Literal,
-    #[cfg_attr(not(feature = "nightly"), allow(dead_code))]
-    offsets: &'a [usize],
-    whole: Span,
-}
-
-impl Spans<'_> {
-    #[cfg(not(feature = "nightly"))]
-    fn place(&self, tokens: TokenStream, _: &parse::Expr) -> TokenStream {
-        respan(tokens, self.whole)
+/// After those come either a normal std format string with its arguments (forwarded unchanged),
+/// or a sequence of string pieces and expressions, which is turned into a format string with
+/// named arguments.
+fn expand(input: TokenStream, krate: &str, target: &str, prefix_args: usize) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let Some(at) = format_position(&tokens, prefix_args) else {
+        return invoke(krate, target, tokens);
+    };
+    let (head, rest) = tokens.split_at(at);
+    if is_std_call(rest) {
+        return invoke(krate, target, tokens);
     }
-
-    #[cfg(feature = "nightly")]
-    fn place(&self, tokens: TokenStream, expr: &parse::Expr) -> TokenStream {
-        let mut cursor = Cursor {
-            text: &expr.text,
-            pos: 0,
-            lost: false,
-        };
-        self.place_in(tokens, expr.start, &mut cursor)
-    }
-
-    /// Walks the tokens in source order, finding each one in the expression text.
-    /// If the text stops matching (e.g. a comment), the remaining tokens get the whole span.
-    #[cfg(feature = "nightly")]
-    fn place_in(&self, tokens: TokenStream, base: usize, cursor: &mut Cursor) -> TokenStream {
-        let range = |found: Option<(usize, usize)>| match found {
-            Some((start, end)) => self.range(base + start, base + end),
-            None => self.whole,
-        };
-        tokens
-            .into_iter()
-            .map(|mut token| {
-                if let TokenTree::Group(group) = &token {
-                    let (open, close) = match group.delimiter() {
-                        Delimiter::Parenthesis => ("(", ")"),
-                        Delimiter::Brace => ("{", "}"),
-                        Delimiter::Bracket => ("[", "]"),
-                        Delimiter::None => ("", ""),
-                    };
-                    let open = cursor.take(open);
-                    let inner = self.place_in(group.stream(), base, cursor);
-                    let close = cursor.take(close);
-                    let mut placed = Group::new(group.delimiter(), inner);
-                    placed.set_span(range(
-                        open.zip(close).map(|((start, _), (_, end))| (start, end)),
-                    ));
-                    return placed.into();
-                }
-                token.set_span(range(cursor.take(&token.to_string())));
-                token
-            })
-            .collect()
-    }
-
-    /// Span of bytes `start..end` of the decoded format string.
-    #[cfg(feature = "nightly")]
-    fn range(&self, start: usize, end: usize) -> Span {
-        self.lit
-            .subspan(self.offsets[start]..self.offsets[end])
-            .unwrap_or(self.whole)
+    match interpolate(rest) {
+        Ok(args) => invoke(krate, target, head.iter().cloned().chain(args).collect()),
+        Err((message, span)) => compile_error(&message, span),
     }
 }
 
-#[cfg(feature = "nightly")]
-struct Cursor<'a> {
-    text: &'a str,
-    pos: usize,
-    lost: bool,
-}
-
-#[cfg(feature = "nightly")]
-impl Cursor<'_> {
-    /// Skips whitespace, then consumes `expected`. Returns its byte range in the text.
-    fn take(&mut self, expected: &str) -> Option<(usize, usize)> {
-        if self.lost || expected.is_empty() {
-            return None;
-        }
-        let rest = &self.text[self.pos..];
-        let start = self.pos + rest.len() - rest.trim_start().len();
-        if !self.text[start..].starts_with(expected) {
-            self.lost = true;
-            return None;
-        }
-        self.pos = start + expected.len();
-        Some((start, self.pos))
-    }
-}
-
-/// Index of the format string: first token, or the token after the `prefix_args`-th top-level comma.
-fn format_string_position(args: &[TokenTree], prefix_args: usize) -> Option<usize> {
+/// Index of the token after the `prefix_args`-th top-level comma (`0` when there are none).
+fn format_position(tokens: &[TokenTree], prefix_args: usize) -> Option<usize> {
     if prefix_args == 0 {
-        return (!args.is_empty()).then_some(0);
+        return Some(0);
     }
+    let outside_generics = outside_generics(tokens);
     let mut commas = 0;
-    for (index, token) in args.iter().enumerate() {
-        if matches!(token, TokenTree::Punct(p) if p.as_char() == ',') {
+    for (index, token) in tokens.iter().enumerate() {
+        if outside_generics[index] && is_punct(token, ',') {
             commas += 1;
             if commas == prefix_args {
-                return (index + 1 < args.len()).then_some(index + 1);
+                return Some(index + 1);
             }
         }
     }
     None
 }
 
-/// The literal itself, or one passed through a `macro_rules!` fragment (an invisible group).
-fn string_literal(token: &TokenTree) -> Option<Literal> {
+/// Nothing, or a string literal followed by nothing or a comma: a plain std call.
+fn is_std_call(rest: &[TokenTree]) -> bool {
+    match rest {
+        [] => true,
+        [first, after @ ..] => {
+            string_literal(first).is_some() && after.first().is_none_or(|t| is_punct(t, ','))
+        }
+    }
+}
+
+/// Builds `"format", name = value, ...` from string pieces and expressions.
+fn interpolate(rest: &[TokenTree]) -> Result<Vec<TokenTree>, Error> {
+    let mut out = Output::default();
+    let mut expr: Vec<TokenTree> = Vec::new();
+    for (index, token) in rest.iter().enumerate() {
+        let piece = string_literal(token).filter(|_| starts_piece(&expr, rest.get(index + 1)));
+        match piece {
+            Some(literal) => {
+                out.expression(std::mem::take(&mut expr))?;
+                out.piece(&literal, token);
+            }
+            None => expr.push(token.clone()),
+        }
+    }
+    out.expression(expr)?;
+    Ok(out.finish())
+}
+
+/// Whether a string literal at this point starts a new piece rather than being part of the
+/// current expression (as in `x == "a"` or `"abc".len()`).
+fn starts_piece(expr: &[TokenTree], next: Option<&TokenTree>) -> bool {
+    if expr.is_empty() {
+        return !next.is_some_and(|t| is_punct(t, '.'));
+    }
+    match expr.last() {
+        // After an operator the literal is its operand, unless the operator ends a format spec
+        // (`x:+ "..."`) or is the postfix `?`.
+        Some(TokenTree::Punct(p)) if p.as_char() != '?' => split_spec(expr).is_some(),
+        _ => true,
+    }
+}
+
+/// The format string and named arguments being built.
+#[derive(Default)]
+struct Output {
+    format: String,
+    args: Vec<(String, TokenTree)>,
+}
+
+impl Output {
+    fn next_name(&self) -> String {
+        std::format!("{PREFIX}{}", self.args.len())
+    }
+
+    /// Plain pieces are copied into the format string. Pieces with placeholders are formatted
+    /// by their own `format_args!`, so std checks them and their `{name}` captures resolve
+    /// (and are renamed) where the user wrote them.
+    fn piece(&mut self, value: &str, token: &TokenTree) {
+        if parse::is_plain(value) {
+            self.format.push_str(value);
+            return;
+        }
+        let name = self.next_name();
+        self.format.push_str(&std::format!("{{{name}}}"));
+        let span = Span::call_site();
+        let nested = [
+            path(&["core", "format_args"], span),
+            vec![
+                punct('!', span),
+                group(Delimiter::Parenthesis, [token.clone()]),
+            ],
+        ]
+        .concat();
+        self.args.push((name, group(Delimiter::None, nested)));
+    }
+
+    /// Adds `{__fstrs_N:spec}` for an expression, optionally followed by `:spec`.
+    fn expression(&mut self, tokens: Vec<TokenTree>) -> Result<(), Error> {
+        if tokens.is_empty() {
+            return Ok(());
+        }
+        let outside_generics = outside_generics(&tokens);
+        if let Some(comma) = tokens
+            .iter()
+            .zip(&outside_generics)
+            .find(|(t, outside)| **outside && is_punct(t, ','))
+        {
+            return Err((
+                "fstrs: unexpected `,`. Expressions are separated by string pieces; wrap a tuple in parentheses".into(),
+                comma.0.span(),
+            ));
+        }
+        let (value, spec) = match split_spec(&tokens) {
+            Some(colon) => (&tokens[..colon], Some(&tokens[colon + 1..])),
+            None => (&tokens[..], None),
+        };
+        let name = self.next_name();
+        self.args
+            .push((name.clone(), group(Delimiter::None, value.iter().cloned())));
+        let spec = match spec {
+            Some(spec) => std::format!(":{}", self.spec(spec)?),
+            None => String::new(),
+        };
+        self.format.push_str(&std::format!("{{{name}{spec}}}"));
+        Ok(())
+    }
+
+    /// Renders spec tokens as text. `name$` widths/precisions become named arguments holding
+    /// the user's own identifier, so they resolve and rename like any other variable use.
+    fn spec(&mut self, tokens: &[TokenTree]) -> Result<String, Error> {
+        let mut text = String::new();
+        for (index, token) in tokens.iter().enumerate() {
+            match token {
+                TokenTree::Ident(_) if tokens.get(index + 1).is_some_and(|t| is_punct(t, '$')) => {
+                    let name = self.next_name();
+                    text.push_str(&name);
+                    self.args.push((name, token.clone()));
+                }
+                _ => text.push_str(&token.to_string()),
+            }
+        }
+        if parse::is_valid_spec(&text) {
+            Ok(text)
+        } else {
+            let shown: String = tokens.iter().map(ToString::to_string).collect();
+            Err((
+                std::format!("fstrs: invalid format spec `{shown}`"),
+                tokens[0].span(),
+            ))
+        }
+    }
+
+    fn finish(self) -> Vec<TokenTree> {
+        let span = Span::call_site();
+        let mut out = vec![TokenTree::Literal(Literal::string(&self.format))];
+        for (name, value) in self.args {
+            out.extend([
+                punct(',', span),
+                Ident::new(&name, span).into(),
+                punct('=', span),
+                value,
+            ]);
+        }
+        out
+    }
+}
+
+/// Index of the `:` that starts a format spec, if any: the first top-level single colon after
+/// a non-empty expression, followed only by plain tokens (a closure's `|x: u8|` or a label's
+/// `'a: {` have `|` or a block after the colon).
+fn split_spec(tokens: &[TokenTree]) -> Option<usize> {
+    let outside_generics = outside_generics(tokens);
+    // In `::`, the first colon is joint and followed by another colon.
+    let path_start = |i: usize| {
+        matches!(&tokens[i], TokenTree::Punct(p) if p.spacing() == Spacing::Joint)
+            && tokens.get(i + 1).is_some_and(|t| is_punct(t, ':'))
+    };
+    let colon = (1..tokens.len()).find(|&i| {
+        outside_generics[i]
+            && is_punct(&tokens[i], ':')
+            && !path_start(i)
+            && !(is_punct(&tokens[i - 1], ':') && path_start(i - 1))
+    })?;
+    let plain = tokens[colon + 1..]
+        .iter()
+        .all(|t| !matches!(t, TokenTree::Group(_)) && !is_punct(t, '|'));
+    plain.then_some(colon)
+}
+
+/// For each token, whether it is outside generic arguments (`f::<A, B>`, `<T as Trait>::f`),
+/// whose commas and colons don't separate anything.
+fn outside_generics(tokens: &[TokenTree]) -> Vec<bool> {
+    let mut depth = 0usize;
+    let mut outside = Vec::with_capacity(tokens.len());
+    for (index, token) in tokens.iter().enumerate() {
+        let prev = index.checked_sub(1).map(|i| &tokens[i]);
+        if is_punct(token, '<') {
+            // `::<` turbofish, or `<` starting a qualified path at the start of an argument.
+            let opens = depth > 0
+                || prev.is_some_and(|p| is_punct(p, ':'))
+                || prev.is_none_or(|p| is_punct(p, ','));
+            if opens {
+                depth += 1;
+            }
+        }
+        outside.push(depth == 0);
+        // `>` closes, except as part of `->`.
+        let arrow = prev.is_some_and(|p| matches!(p, TokenTree::Punct(p) if p.as_char() == '-' && p.spacing() == Spacing::Joint));
+        if depth > 0 && is_punct(token, '>') && !arrow {
+            depth -= 1;
+        }
+    }
+    outside
+}
+
+/// The decoded value of a plain or raw string literal, also when passed through a
+/// `macro_rules!` fragment (an invisible group).
+fn string_literal(token: &TokenTree) -> Option<String> {
     match token {
-        TokenTree::Literal(lit) => Some(lit.clone()),
+        TokenTree::Literal(literal) => parse::unescape(&literal.to_string()),
         TokenTree::Group(group) if group.delimiter() == Delimiter::None => {
             let mut inner = group.stream().into_iter();
             match (inner.next(), inner.next()) {
@@ -213,19 +295,8 @@ fn string_literal(token: &TokenTree) -> Option<Literal> {
     }
 }
 
-/// Gives every token the format string's span, so names resolve where the user wrote them
-/// and errors point at the format string.
-fn respan(tokens: TokenStream, span: Span) -> TokenStream {
-    tokens
-        .into_iter()
-        .map(|mut token| {
-            if let TokenTree::Group(group) = &token {
-                token = Group::new(group.delimiter(), respan(group.stream(), span)).into();
-            }
-            token.set_span(span);
-            token
-        })
-        .collect()
+fn is_punct(token: &TokenTree, ch: char) -> bool {
+    matches!(token, TokenTree::Punct(p) if p.as_char() == ch)
 }
 
 fn punct(ch: char, span: Span) -> TokenTree {
@@ -234,27 +305,39 @@ fn punct(ch: char, span: Span) -> TokenTree {
     punct.into()
 }
 
+fn group(delimiter: Delimiter, tokens: impl IntoIterator<Item = TokenTree>) -> TokenTree {
+    Group::new(delimiter, tokens.into_iter().collect()).into()
+}
+
+/// `::a::b`
+fn path(segments: &[&str], span: Span) -> Vec<TokenTree> {
+    let mut out = Vec::with_capacity(segments.len() * 3);
+    for segment in segments {
+        let mut joint = Punct::new(':', Spacing::Joint);
+        joint.set_span(span);
+        out.extend([
+            joint.into(),
+            punct(':', span),
+            Ident::new(segment, span).into(),
+        ]);
+    }
+    out
+}
+
 /// `::krate::target!(args)`
 fn invoke(krate: &str, target: &str, args: Vec<TokenTree>) -> TokenStream {
     let span = Span::call_site();
-    let path_sep = || -> [TokenTree; 2] {
-        let mut first = Punct::new(':', Spacing::Joint);
-        first.set_span(span);
-        [first.into(), punct(':', span)]
-    };
-    let mut out = Vec::with_capacity(8);
-    out.extend(path_sep());
-    out.push(Ident::new(krate, span).into());
-    out.extend(path_sep());
-    out.push(Ident::new(target, span).into());
-    out.push(punct('!', span));
-    out.push(Group::new(Delimiter::Parenthesis, args.into_iter().collect()).into());
+    let mut out = path(&[krate, target], span);
+    out.extend([punct('!', span), group(Delimiter::Parenthesis, args)]);
     out.into_iter().collect()
 }
 
 fn compile_error(message: &str, span: Span) -> TokenStream {
-    let mut message = Literal::string(&std::format!("fstrs: {message}"));
+    let mut message = Literal::string(message);
     message.set_span(span);
-    let tokens = invoke("core", "compile_error", vec![message.into()]);
-    respan(tokens, span)
+    let mut args = Group::new(Delimiter::Parenthesis, TokenTree::from(message).into());
+    args.set_span(span);
+    let mut out = path(&["core", "compile_error"], span);
+    out.extend([punct('!', span), args.into()]);
+    out.into_iter().collect()
 }

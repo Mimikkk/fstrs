@@ -1,22 +1,27 @@
 # fstrs
 
 Rust's formatting macros only accept plain names inside braces (`{x}`). `fstrs` provides
-drop-in replacements that accept **any expression**:
+drop-in replacements where you write **any expression between string pieces**:
 
 ```rust
 use fstrs::println;
 
 let grid = [[1, 2], [3, 4]];
 let (i, j, offset) = (1, 0, 7);
-println!("{i};{j}-{i}{j}#{grid[i][j]}-{i}{j}#{grid[i][j]}, {offset}");
-println!("{grid[i][j] * 10:>5} {grid.len():?} {i + j:#06b}");
+println!("{i};{j}-{i}{j}#" grid[i][j] "-{i}{j}#" grid[i][j] ", {offset}");
+println!("max=" grid.iter().flatten().max().unwrap():>5 " rows=" grid.len());
 ```
 
-- **Zero runtime cost.** The macro only rewrites the format string and forwards to the real
-  `std`/`core` macro, so the generated code is the same as writing the arguments yourself.
-- **Zero dependencies.** It uses only `proc_macro` (no `syn`, no `quote`), so it compiles fast.
-- **Drop-in.** Format specs, `{{`/`}}` escapes, positional `{}`/`{0}`, named `{name}`
-  arguments and `width$` all behave exactly like in `std`.
+- **Full editor support.** Expressions are real Rust tokens, so rust-analyzer highlights them,
+  completes them, and goes to definition. Renaming a variable updates every use, including
+  `{name}` captures inside the string pieces.
+- **Errors point at the right spot.** A typo in an expression is underlined on the exact token
+  (with rustc's "did you mean" suggestions). A mistake in a string piece is reported by std on
+  that piece.
+- **Zero runtime cost, zero dependencies.** The macro arranges your tokens into a call to the
+  real `std`/`core` macro. It uses only `proc_macro` (no `syn`, no `quote`), so it compiles fast.
+- **Drop-in.** A single format string with arguments, like `println!("{} {x:?}", a)`, is
+  passed to std untouched.
 
 ## Usage
 
@@ -29,12 +34,12 @@ Import the macros you use by name; they shadow the `std` ones. (`use fstrs::*;` 
 Rust reports glob imports that clash with prelude macros as ambiguous.)
 
 ```rust
-use fstrs::{format, println, assert_eq};
+use fstrs::{assert_eq, format};
 
 let v = vec![3, 1, 2];
-let s = format!("max={v.iter().max().unwrap()} sum={v.iter().sum::<i32>()}");
+let s = format!("max=" v.iter().max().unwrap() " sum=" v.iter().sum::<i32>());
 assert_eq!(s, "max=3 sum=6");
-assert_eq!(v.len(), 3, "expected 3 items, got {v.len()}: {v:?}");
+assert_eq!(v.len(), 3, "expected 3 items, got " v.len() ": {v:?}");
 ```
 
 `f!` is a short alias for `format!`:
@@ -43,7 +48,7 @@ assert_eq!(v.len(), 3, "expected 3 items, got {v.len()}: {v:?}");
 use fstrs::f;
 
 let name = "World";
-assert_eq!(f!("Hello, {name.to_uppercase()}!"), "Hello, WORLD!");
+assert_eq!(f!("Hello, " name.to_uppercase() "!"), "Hello, WORLD!");
 ```
 
 | Macro | Forwards to |
@@ -54,59 +59,65 @@ assert_eq!(f!("Hello, {name.to_uppercase()}!"), "Hello, WORLD!");
 
 Only `f!`, `format!` and the print macros need `std`. The rest work in `#![no_std]`.
 
+## Syntax
+
+The arguments are string pieces and expressions, in any order:
+
+- A **string piece** is a normal std format string: text, `{{`/`}}` escapes and `{name}`
+  captures with any spec (`{name:>5}`). Pieces have no positional arguments, so `{}` is an
+  error, just like `std::println!("{}")`.
+- An **expression** is any Rust expression. It can be followed by a format spec after a
+  colon: `x:>5`, `v:?`, `n:#06b`, `price:.2`. Widths and precisions can name variables:
+  `x:>width$.prec$`.
+- Put a string piece between two expressions: `f!(a " " b)`.
+
+```rust
+use fstrs::f;
+use std::collections::HashMap;
+
+let (x, width, prec) = (3.14159, 8, 2);
+assert_eq!(f!("[" x * 2.0:>width$.prec$ "]"), "[    6.28]");
+
+let m = HashMap::from([("k", 1)]);
+let s = "a";
+assert_eq!(f!("get=" m["k"] " eq=" s == "a"), "get=1 eq=true");
+assert_eq!(f!("unique=" [1, 2, 2].iter().collect::<std::collections::HashSet<_>>().len()), "unique=2");
+```
+
 ## How it works
 
 ```rust,ignore
-println!("{a}+{b}={a + b:>4}");
+println!("{a}+" b ":" a + b:>4);
 // expands to
-::std::println!("{a}+{b}={__fstrs_0:>4}", __fstrs_0 = a + b,);
+::std::println!(
+    "{__fstrs_0}{__fstrs_1}:{__fstrs_2:>4}",
+    __fstrs_0 = ::core::format_args!("{a}+"),
+    __fstrs_1 = b,
+    __fstrs_2 = a + b,
+);
 ```
 
-Placeholders that `std` already understands (`{}`, `{0}`, `{name}`) are left alone.
-Every other placeholder becomes a named argument. The text up to the first top-level `:`
-that is followed by a valid format spec is the expression, so `::`, struct literals,
-closures, string and char literals inside expressions all work:
-
-```rust
-use fstrs::format;
-# struct P { x: i32 }
-# let m = std::collections::HashMap::from([("}", 1)]);
-assert_eq!(format!("{i8::MAX}"), "127");
-assert_eq!(format!("{300_u16 as u8:#x}"), "0x2c");
-assert_eq!(format!(r#"{m["}"]}"#), "1");
-assert_eq!(format!("{P { x: 1 }.x:03}"), "001");
-```
+- Pieces without placeholders are copied into the format string.
+- A piece with placeholders gets its own `format_args!`. std checks it on its own, so errors
+  and `{name}` captures stay attached to the piece you wrote (this is what makes rename work
+  inside pieces). Formatting it costs one extra indirect call, with no allocation.
+- Each expression becomes a named argument, evaluated once, in order.
 
 ## Rules
 
-- Each placeholder evaluates its expression **once**, in order, after any explicit arguments.
-  The same expression written twice is evaluated twice.
-- A top-level comma is an error. Wrap it in parentheses to format a tuple: `{(a, b):?}`.
-- `{{` is always an escaped brace, so a block expression needs a space: `{ {x} }`.
-- Compile errors in an expression underline the whole format string, since a proc macro can't
-  point inside a string literal on stable Rust. On nightly, enable the `nightly` feature to
-  get errors on the exact token (`fstrs = { version = "0.1", features = ["nightly"] }`).
-- For the `write!`/`assert*!` families, the format string is found after the 1st (or 2nd for
-  `*_eq`/`*_ne`) top-level comma. A comma inside unparenthesized generics in those first
-  arguments (`assert!(f::<A, B>(), "...")`) shifts this; it then falls back to plain `std`
-  behaviour.
+- A string literal starts a new piece, except right after an operator (`x == "a"`) or when a
+  method is called on it (`"abc".len()`). Wrap anything else in parentheses: `("a", 1):?`.
+- A top-level comma is an error. Wrap a tuple in parentheses: `(a, b):?`.
+- A colon starts a format spec unless it is part of a path (`a::b`) or a closure's parameter
+  type. An invalid spec is reported as `invalid format spec`.
+- For the `write!`/`assert*!` families, the pieces start after the 1st (or 2nd for
+  `*_eq`/`*_ne`) top-level comma. Commas inside generics (`f::<A, B>()`) are skipped.
 
 ```rust,compile_fail
 use fstrs::println;
 let (a, b) = (1, 2);
-println!("{a, b}"); // error: wrap it in parentheses
+println!("pair " a, b); // error: wrap a tuple in parentheses
 ```
-
-## Editor support
-
-On its own, rust-analyzer highlights only the `{`, `}`, format specs and plain names like
-`{total}` in fstrs strings. In `{v.iter().max()}` it stops after `v` and shows the rest as
-string text, and a macro can't change that.
-
-The repository's `editors/` directory has integrations that highlight the whole expression in
-**VS Code / Cursor** (a grammar), **Zed** (an extension) and **Neovim** (a Lua module). Zed and
-Neovim use `fstrs-ls`, a small language server in the same directory. See `editors/README.md`
-for setup.
 
 ## License
 

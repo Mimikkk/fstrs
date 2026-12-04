@@ -1,0 +1,9 @@
+error: invalid format string: python's numeric grouping `,` is not supported in rust format strings
+ --> tests/ui/python_grouping.rs:4:29
+  |
+4 |     fstrs::println!("{price:,.2}");
+  |                      -      ^ expected `}` in format string
+  |                      |
+  |                      because of this opening brace
+  |
+  = note: to print `{`, you can escape it using `{{`

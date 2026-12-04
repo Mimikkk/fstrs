@@ -1,0 +1,5 @@
+error: fstrs: unexpected `,`. Expressions are separated by string pieces; wrap a tuple in parentheses
+ --> tests/ui/top_level_comma.rs:3:30
+  |
+3 |     fstrs::println!("pair " x, y);
+  |                              ^

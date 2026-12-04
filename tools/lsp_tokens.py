@@ -3,8 +3,9 @@
 Usage: python -I tools/lsp_tokens.py [--server=<command>] <crate_dir> <file relative to crate>
            [line_substring | @line:col ...]
 
-The server defaults to rust-analyzer; `--server=fstrs-ls` checks the fstrs language server.
-`@line:col` (1-based) also prints go-to-definition and hover results at that position.
+The server defaults to rust-analyzer; `--server=<command>` queries another language server.
+`@line:col` (1-based) also prints go-to-definition and hover results at that position;
+`!line:col` prints the edits a rename of the symbol there would make.
 
 Starts the server over stdio, waits until it has finished loading (for rust-analyzer: including
 proc-macro expansion), then prints every semantic token on lines containing any substring.
@@ -96,7 +97,22 @@ def main() -> None:
             request = send(method, {"textDocument": {"uri": file.as_uri()}, "position": position})
             result = wait(lambda m: m.get("id") == request).get("result")
             print(f"{probe} {method.split('/')[1]}: {json.dumps(result)[:200]}")
-    needles = [n for n in needles if not n.startswith("@")]
+    for probe in [n for n in needles if n.startswith("!")]:
+        line_no, col_no = map(int, probe[1:].split(":"))
+        request = send("textDocument/rename", {
+            "textDocument": {"uri": file.as_uri()},
+            "position": {"line": line_no - 1, "character": col_no - 1},
+            "newName": "renamed",
+        })
+        result = wait(lambda m: m.get("id") == request).get("result") or {}
+        edits = [e for changes in result.get("changes", {}).values() for e in changes]
+        edits += [e for doc in result.get("documentChanges", []) for e in doc.get("edits", [])]
+        lines = text.splitlines()
+        for edit in sorted(edits, key=lambda e: (e["range"]["start"]["line"], e["range"]["start"]["character"])):
+            start, end = edit["range"]["start"], edit["range"]["end"]
+            old_text = lines[start["line"]][start["character"]:end["character"]]
+            print(f"{probe} rename: {start['line'] + 1}:{start['character'] + 1} {old_text!r} -> {edit['newText']!r}")
+    needles = [n for n in needles if not n.startswith(("@", "!"))]
 
     tokens_id = send("textDocument/semanticTokens/full", {"textDocument": {"uri": file.as_uri()}})
     data = wait(lambda m: m.get("id") == tokens_id)["result"]["data"]

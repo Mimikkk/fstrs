@@ -1,0 +1,11 @@
+error[E0599]: no method named `lenn` found for array `[{integer}; 1]` in the current scope
+ --> tests/ui/typo_in_expression.rs:4:30
+  |
+4 |     fstrs::println!("len " v.lenn() + 1);
+  |                              ^^^^
+  |
+help: there is a method `len` with a similar name
+  |
+4 -     fstrs::println!("len " v.lenn() + 1);
+4 +     fstrs::println!("len " v.len() + 1);
+  |

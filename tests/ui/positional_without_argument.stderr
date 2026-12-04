@@ -1,0 +1,5 @@
+error: 1 positional argument in format string, but no arguments were given
+ --> tests/ui/positional_without_argument.rs:4:22
+  |
+4 |     fstrs::println!("{} " x + 1);
+  |                      ^^

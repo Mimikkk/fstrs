@@ -1,0 +1,5 @@
+error: fstrs: invalid format spec `?x`
+ --> tests/ui/invalid_spec.rs:3:36
+  |
+3 |     fstrs::println!("len " v.len():?x);
+  |                                    ^

@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `nope` in this scope
+ --> tests/ui/unknown_name_in_piece.rs:4:31
+  |
+4 |     fstrs::println!("a " x " {nope}");
+  |                               ^^^^ not found in this scope
