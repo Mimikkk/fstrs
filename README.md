@@ -1,6 +1,6 @@
 # fstrs
 
-[![crates.io](https://img.shields.io/crates/v/fstrs.svg)](https://crates.io/crates/fstrs) [![docs.rs](https://img.shields.io/docsrs/fstrs)](https://docs.rs/fstrs)
+[![crates.io](https://img.shields.io/crates/v/fstrs.svg)](https://crates.io/crates/fstrs) [![docs.rs](https://img.shields.io/docsrs/fstrs)](https://docs.rs/fstrs) [![CI](https://github.com/Mimikkk/fstrs/actions/workflows/ci.yml/badge.svg)](https://github.com/Mimikkk/fstrs/actions/workflows/ci.yml)
 
 Rust's formatting macros, with expressions written between the string pieces:
 
