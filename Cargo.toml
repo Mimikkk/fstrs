@@ -8,7 +8,6 @@ readme = "README.md"
 repository = "https://github.com/Mimikkk/fstrs"
 keywords = ["format", "interpolation", "fstring", "println", "macro"]
 categories = ["rust-patterns", "value-formatting", "no-std"]
-exclude = ["/tools"]
 
 [lib]
 proc-macro = true
