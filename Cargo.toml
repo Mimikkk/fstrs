@@ -1,6 +1,6 @@
 [package]
 name = "fstrs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "std formatting macros that take expressions between string pieces: f!(\"max=\" v.iter().max().unwrap():>5). Full rust-analyzer support, zero dependencies, zero runtime cost."
 license = "MIT"
