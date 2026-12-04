@@ -68,7 +68,10 @@ fn string_literals_inside_expressions() {
     assert_eq!(fstrs::f!("eq=" s == "a" " get=" m["k"]), "eq=true get=1");
     assert_eq!(fstrs::f!("abc".len() " chars"), "3 chars");
     let (x, flag) = (4, true);
-    assert_eq!(fstrs::f!("neg=" -x " not=" !flag " ref=" &x), "neg=-4 not=false ref=4");
+    assert_eq!(
+        fstrs::f!("neg=" -x " not=" !flag " ref=" &x),
+        "neg=-4 not=false ref=4"
+    );
 }
 
 #[test]
