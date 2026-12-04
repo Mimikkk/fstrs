@@ -1,5 +1,7 @@
 # fstrs
 
+[![crates.io](https://img.shields.io/crates/v/fstrs.svg)](https://crates.io/crates/fstrs) [![docs.rs](https://img.shields.io/docsrs/fstrs)](https://docs.rs/fstrs)
+
 Rust's formatting macros, with expressions written between the string pieces:
 
 ```rust
